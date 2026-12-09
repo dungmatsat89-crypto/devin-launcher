@@ -76,8 +76,11 @@ class MainActivity : Activity() {
     private val locationListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
             road.hasFix = true
-            road.speedKmh = if (location.hasSpeed()) location.speed * 3.6f else 0f
-            if (location.hasBearing() && location.speed > 1f) road.headingDeg = location.bearing
+            road.accuracyM = if (location.hasAccuracy()) location.accuracy else 0f
+            val kmh = if (location.hasSpeed()) location.speed * 3.6f else 0f
+            // dưới 2 km/h coi như đứng yên để không nhảy số
+            road.speedKmh = if (kmh < 2f) 0f else kmh
+            if (location.hasBearing() && kmh >= 2f) road.headingDeg = location.bearing
             lastFixTime = SystemClock.elapsedRealtime()
         }
 
@@ -160,7 +163,7 @@ class MainActivity : Activity() {
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
         try {
             locationManager.requestLocationUpdates(
-                LocationManager.GPS_PROVIDER, 1000L, 0f, locationListener
+                LocationManager.GPS_PROVIDER, 500L, 0f, locationListener
             )
         } catch (e: Exception) {
             // máy không có GPS hoặc chưa cấp quyền
@@ -189,10 +192,11 @@ class MainActivity : Activity() {
         override fun run() {
             refreshMedia()
             if (::road.isInitialized && road.hasFix &&
-                SystemClock.elapsedRealtime() - lastFixTime > 5000L
+                SystemClock.elapsedRealtime() - lastFixTime > 4000L
             ) {
                 road.hasFix = false
                 road.speedKmh = 0f
+                road.headingDeg = -1f
             }
             handler.postDelayed(this, 2000)
         }
@@ -274,6 +278,7 @@ class MainActivity : Activity() {
         road = RoadView(this).apply {
             setOnClickListener {
                 demo = !demo
+                invalidate()
             }
         }
         panel.addView(
