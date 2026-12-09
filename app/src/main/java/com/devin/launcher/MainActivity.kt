@@ -1,13 +1,18 @@
 package com.devin.launcher
 
+import android.Manifest
 import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -15,6 +20,7 @@ import android.media.session.PlaybackState
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.TypedValue
@@ -62,6 +68,26 @@ class MainActivity : Activity() {
     private lateinit var playButton: ImageButton
     private var controller: MediaController? = null
 
+    private lateinit var road: RoadView
+    private var lastFixTime = 0L
+    private val locationManager by lazy {
+        getSystemService(Context.LOCATION_SERVICE) as LocationManager
+    }
+    private val locationListener = object : LocationListener {
+        override fun onLocationChanged(location: Location) {
+            road.hasFix = true
+            road.speedKmh = if (location.hasSpeed()) location.speed * 3.6f else 0f
+            if (location.hasBearing() && location.speed > 1f) road.headingDeg = location.bearing
+            lastFixTime = SystemClock.elapsedRealtime()
+        }
+
+        override fun onProviderEnabled(provider: String) {}
+        override fun onProviderDisabled(provider: String) {}
+
+        @Suppress("OVERRIDE_DEPRECATION")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+    }
+
     private var textSp: Float
         get() = prefs.getFloat("textSp", 20f)
         set(value) { prefs.edit().putFloat("textSp", value).apply() }
@@ -102,17 +128,50 @@ class MainActivity : Activity() {
 
         loadApps()
         refreshUi()
+
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 1)
+        }
     }
 
     override fun onResume() {
         super.onResume()
         if (loadApps()) refreshUi()
         handler.post(ticker)
+        startLocation()
     }
 
     override fun onPause() {
         super.onPause()
         handler.removeCallbacks(ticker)
+        stopLocation()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        startLocation()
+    }
+
+    private fun startLocation() {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
+        try {
+            locationManager.requestLocationUpdates(
+                LocationManager.GPS_PROVIDER, 1000L, 0f, locationListener
+            )
+        } catch (e: Exception) {
+            // máy không có GPS hoặc chưa cấp quyền
+        }
+    }
+
+    private fun stopLocation() {
+        try {
+            locationManager.removeUpdates(locationListener)
+        } catch (e: Exception) {
+        }
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -129,6 +188,12 @@ class MainActivity : Activity() {
     private val ticker = object : Runnable {
         override fun run() {
             refreshMedia()
+            if (::road.isInitialized && road.hasFix &&
+                SystemClock.elapsedRealtime() - lastFixTime > 5000L
+            ) {
+                road.hasFix = false
+                road.speedKmh = 0f
+            }
             handler.postDelayed(this, 2000)
         }
     }
@@ -205,8 +270,19 @@ class MainActivity : Activity() {
         controls.addView(next, LinearLayout.LayoutParams(dp(72), dp(72)))
         panel.addView(controls)
 
-        // đẩy phần cài đặt xuống đáy
-        panel.addView(View(this), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        // khung đường 3D kiểu ADAS (chạm để bật/tắt chế độ xem thử)
+        road = RoadView(this).apply {
+            setOnClickListener {
+                demo = !demo
+            }
+        }
+        panel.addView(
+            road,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                topMargin = dp(12)
+                bottomMargin = dp(12)
+            }
+        )
 
         panel.addView(stepper("Cỡ chữ",
             { textSp = (textSp - 2f).coerceAtLeast(12f); refreshUi() },
