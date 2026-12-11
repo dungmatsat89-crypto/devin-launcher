@@ -112,11 +112,11 @@ object UI {
     }
 
     fun pinnedKeys(prefs: SharedPreferences, apps: List<ResolveInfo>): MutableList<String> {
-        val saved = prefs.getString("pins", null)
+        val saved = prefs.getString("navpins", null)
         if (saved != null) return saved.split(",").filter { it.isNotEmpty() }.toMutableList()
         val defaults = DEFAULT_PINS
             .mapNotNull { pkg -> apps.firstOrNull { it.activityInfo.packageName == pkg } }
-            .take(MAX_PINS).map { key(it) }.toMutableList()
+            .take(4).map { key(it) }.toMutableList()
         if (apps.isNotEmpty()) savePins(prefs, defaults)
         return defaults
     }
@@ -125,7 +125,7 @@ object UI {
         pinnedKeys(prefs, apps).mapNotNull { k -> apps.firstOrNull { key(it) == k } }
 
     fun savePins(prefs: SharedPreferences, pins: List<String>) {
-        prefs.edit().putString("pins", pins.joinToString(",")).apply()
+        prefs.edit().putString("navpins", pins.joinToString(",")).apply()
     }
 
     fun togglePin(ctx: Context, prefs: SharedPreferences, apps: List<ResolveInfo>, info: ResolveInfo): Boolean {

@@ -128,13 +128,13 @@ class MainActivity : Activity() {
     private val fx: Boolean get() = prefs.getBoolean("fx", true)
     private val leftNav: Boolean get() = Screen.isLeft(this, prefs)
     private fun dp(v: Int) = UI.dp(this, v)
-    private fun padL(): Int = if (leftNav) dp(28) else dp(96)
+    private fun padL(): Int = if (leftNav) dp(28) else dp(40)
 
     private fun card(radius: Int, sc: Float): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         background = UI.card(this@MainActivity, radius, dark)
         val p = (26 * sc).toInt()
-        setPadding(dp(p), dp((p * 0.9f).toInt()), dp(p), dp((p * 0.85f).toInt()))
+        setPadding(dp(p), dp(56), dp(p), dp((p * 0.85f).toInt()))
     }
 
     // ============================================================ vòng đời
@@ -300,12 +300,9 @@ class MainActivity : Activity() {
         slotHost.removeAllViews()
         road = null; tripTime = null; tripDist = null
         mediaTitle = null; mediaArtist = null; mediaArt = null; playButton = null; seekBar = null; timeText = null
-        slotHost.setPadding(padL(), dp(40), dp(24), dp(12))
+        slotHost.setPadding(padL(), dp(40), dp(40), dp(12))
         val values = slotValues()
         values.forEachIndexed { i, v ->
-            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            val label = slotLabel(v)
-            col.addView(slotHeader(i, label), LinearLayout.LayoutParams(matchP, dp(54)))
             val compact = prefs.getBoolean("slotc_$i", false)
             val sc = if (compact) 0.78f else 1f
             val content = when {
@@ -315,69 +312,26 @@ class MainActivity : Activity() {
                 v.startsWith("app:") -> buildAppCard(v.removePrefix("app:"), sc)
                 else -> buildSpeed(sc)
             }
-            col.addView(content, LinearLayout.LayoutParams(matchP, 0, 1f))
-            slotHost.addView(col, LinearLayout.LayoutParams(0, matchP, 1f).apply {
+            val cell = FrameLayout(this)
+            cell.addView(content, FrameLayout.LayoutParams(matchP, matchP))
+            cell.addView(moreButton(i), FrameLayout.LayoutParams(dp(64), dp(40), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = dp(6)
+            })
+            slotHost.addView(cell, LinearLayout.LayoutParams(0, matchP, 1f).apply {
                 if (i > 0) leftMargin = dp(20)
             })
         }
     }
 
-    private fun slotLabel(v: String): String = when {
-        v == "speed" -> "Tốc độ"
-        v == "music" -> "Âm nhạc"
-        v == "map" -> "Bản đồ"
-        else -> apps.firstOrNull { UI.key(it) == v.removePrefix("app:") }?.loadLabel(packageManager)?.toString() ?: "Ứng dụng đã gỡ"
-    }
-
-    /** Tiêu đề ô: chạm ⋯ để mở menu, kéo tên sang trái/phải để đổi chỗ. */
-    private fun slotHeader(i: Int, label: String): View {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), 0, dp(4), 0)
-        }
-        val title = TextView(this).apply {
-            text = "$label  ⇆"
-            setTextColor(tc)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            typeface = Typeface.DEFAULT_BOLD
-            setOnTouchListener(dragListener(i))
-        }
-        row.addView(title, LinearLayout.LayoutParams(0, wrapC, 1f))
-        row.addView(TextView(this).apply {
-            text = "⋯"
-            setTextColor(mc)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
-            gravity = Gravity.CENTER
-            setPadding(dp(18), 0, dp(18), 0)
-            setOnClickListener { showSlotMenu(i, it) }
-            UI.pressable(this)
-        }, LinearLayout.LayoutParams(wrapC, wrapC))
-        return row
-    }
-
-    private fun dragListener(i: Int): View.OnTouchListener = object : View.OnTouchListener {
-        private var x0 = 0f
-        override fun onTouch(v: View, ev: MotionEvent): Boolean {
-            val col = v.parent?.parent as? View ?: return false
-            when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { x0 = ev.rawX; col.bringToFront(); return true }
-                MotionEvent.ACTION_MOVE -> { col.translationX = ev.rawX - x0; return true }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    val dx = ev.rawX - x0
-                    val w = col.width.toFloat().coerceAtLeast(1f)
-                    val target = when {
-                        dx > w / 3 -> i + 1
-                        dx < -w / 3 -> i - 1
-                        else -> i
-                    }
-                    if (target in 0..2 && target != i) swapSlots(i, target)
-                    else col.animate().translationX(0f).setDuration(200).start()
-                    return true
-                }
-            }
-            return false
-        }
+    /** Nút ⋯ nằm giữa đầu ô, bên trong khung hiển thị của ô. */
+    private fun moreButton(i: Int): View = TextView(this).apply {
+        text = "⋯"
+        setTextColor(mc)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+        gravity = Gravity.CENTER
+        background = pillBg(20, 60)
+        setOnClickListener { showSlotMenu(i, it) }
+        UI.pressable(this)
     }
 
     private fun showSlotMenu(i: Int, anchor: View) {
@@ -555,7 +509,7 @@ class MainActivity : Activity() {
             background = UI.navBig(this@MainActivity)
             setOnClickListener { UI.launch(this@MainActivity, info) }
             UI.pressable(this)
-        }, LinearLayout.LayoutParams(dp(230), dp(62)).apply { topMargin = dp(22) })
+        }.also { it.minimumHeight = dp(72) }, LinearLayout.LayoutParams(dp(260), wrapC).apply { topMargin = dp(22) })
         c.setOnClickListener { UI.launch(this, info) }
         return c
     }

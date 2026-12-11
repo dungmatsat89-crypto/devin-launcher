@@ -99,97 +99,101 @@ class RoadView(context: Context) : View(context) {
      * Xe nhìn từ phía sau, vẽ bằng đường cong.
      * Toạ độ theo đơn vị [carW]: x từ -0.5 đến 0.5, y âm là lên trên, gốc tại mép dưới giữa xe.
      */
+    /**
+     * Xe thể thao nhìn từ phía sau: thân thấp, vai rộng, kính tối, đèn hậu LED, cản và ống xả kép.
+     * Vẽ bằng đường cong; đèn sáng đỏ khi phanh.
+     */
     private fun drawCar(c: Canvas, cx: Float, bottom: Float, carW: Float, braking: Boolean, accent: Int) {
-        val sy = carW * 0.92f
+        val sy = carW * 0.55f
         fun x(v: Float) = cx + v * carW
         fun y(v: Float) = bottom + v * sy
 
-        // bóng dưới xe
+        // bóng đổ dưới xe
         fill.shader = null
-        fill.color = Color.argb(140, 0, 0, 0)
-        rect.set(x(-0.56f), y(0f) - d(5f), x(0.56f), y(0f) + d(8f))
+        fill.color = Color.argb(150, 0, 0, 0)
+        rect.set(x(-0.62f), y(0f) - d(4f), x(0.62f), y(0f) + d(10f))
         c.drawOval(rect, fill)
 
-        // thân xe
+        // thân xe: vai rộng, mui thấp, đuôi cắt
         bodyPath.reset()
-        bodyPath.moveTo(x(-0.50f), y(-0.10f))
-        bodyPath.cubicTo(x(-0.50f), y(-0.02f), x(-0.46f), y(0.00f), x(-0.40f), y(0.00f))
-        bodyPath.lineTo(x(0.40f), y(0.00f))
-        bodyPath.cubicTo(x(0.46f), y(0.00f), x(0.50f), y(-0.02f), x(0.50f), y(-0.10f))
-        bodyPath.lineTo(x(0.50f), y(-0.30f))
-        bodyPath.cubicTo(x(0.50f), y(-0.42f), x(0.46f), y(-0.46f), x(0.40f), y(-0.50f))
-        bodyPath.lineTo(x(0.30f), y(-0.66f))
-        bodyPath.cubicTo(x(0.24f), y(-0.74f), x(0.18f), y(-0.76f), x(0.12f), y(-0.76f))
-        bodyPath.lineTo(x(-0.12f), y(-0.76f))
-        bodyPath.cubicTo(x(-0.18f), y(-0.76f), x(-0.24f), y(-0.74f), x(-0.30f), y(-0.66f))
-        bodyPath.lineTo(x(-0.40f), y(-0.50f))
-        bodyPath.cubicTo(x(-0.46f), y(-0.46f), x(-0.50f), y(-0.42f), x(-0.50f), y(-0.30f))
+        bodyPath.moveTo(x(-0.50f), y(-0.04f))
+        bodyPath.lineTo(x(-0.52f), y(-0.20f))
+        bodyPath.cubicTo(x(-0.52f), y(-0.30f), x(-0.46f), y(-0.36f), x(-0.36f), y(-0.38f))
+        bodyPath.lineTo(x(0.36f), y(-0.38f))
+        bodyPath.cubicTo(x(0.46f), y(-0.36f), x(0.52f), y(-0.30f), x(0.52f), y(-0.20f))
+        bodyPath.lineTo(x(0.50f), y(-0.04f))
+        bodyPath.cubicTo(x(0.48f), y(0.0f), x(0.44f), y(0.0f), x(0.40f), y(0.0f))
+        bodyPath.lineTo(x(-0.40f), y(0.0f))
+        bodyPath.cubicTo(x(-0.44f), y(0.0f), x(-0.48f), y(0.0f), x(-0.50f), y(-0.04f))
         bodyPath.close()
-        carShader = LinearGradient(0f, y(-0.76f), 0f, y(0f),
-            intArrayOf(Color.parseColor("#6A8198"), Color.parseColor("#2A3B4D"), Color.parseColor("#17222D")),
+        fill.shader = LinearGradient(0f, y(-0.38f), 0f, y(0f),
+            intArrayOf(Color.parseColor("#7F93AE"), Color.parseColor("#2C3A4D"), Color.parseColor("#121A24")),
             null, Shader.TileMode.CLAMP)
-        fill.shader = carShader
         c.drawPath(bodyPath, fill)
         fill.shader = null
 
-        // bánh xe ló ra hai bên
-        fill.color = Color.parseColor("#0A0F14")
-        rect.set(x(-0.53f), y(-0.20f), x(-0.44f), y(0.00f)); c.drawRoundRect(rect, d(4f), d(4f), fill)
-        rect.set(x(0.44f), y(-0.20f), x(0.53f), y(0.00f)); c.drawRoundRect(rect, d(4f), d(4f), fill)
-
-        // kính sau
+        // cabin và kính tối
         path.reset()
-        path.moveTo(x(-0.31f), y(-0.56f))
-        path.cubicTo(x(-0.27f), y(-0.68f), x(-0.20f), y(-0.72f), x(-0.10f), y(-0.72f))
-        path.lineTo(x(0.10f), y(-0.72f))
-        path.cubicTo(x(0.20f), y(-0.72f), x(0.27f), y(-0.68f), x(0.31f), y(-0.56f))
+        path.moveTo(x(-0.30f), y(-0.37f))
+        path.cubicTo(x(-0.24f), y(-0.50f), x(-0.14f), y(-0.55f), x(0.0f), y(-0.55f))
+        path.cubicTo(x(0.14f), y(-0.55f), x(0.24f), y(-0.50f), x(0.30f), y(-0.37f))
         path.close()
-        fill.shader = LinearGradient(0f, y(-0.72f), 0f, y(-0.50f),
-            Color.parseColor("#22364A"), Color.parseColor("#050B10"), Shader.TileMode.CLAMP)
+        fill.shader = LinearGradient(0f, y(-0.55f), 0f, y(-0.37f),
+            intArrayOf(Color.parseColor("#2B3B50"), Color.parseColor("#070B12")), null, Shader.TileMode.CLAMP)
         c.drawPath(path, fill)
         fill.shader = null
+        stroke.strokeWidth = d(1.6f)
+        stroke.color = Color.argb(70, 255, 255, 255)
+        c.drawLine(x(-0.20f), y(-0.50f), x(-0.08f), y(-0.42f), stroke)
 
-        // đường gân nắp cốp
+        // đường gân trên nắp cốp
         stroke.strokeWidth = d(1.2f)
-        stroke.color = Color.argb(40, 255, 255, 255)
-        c.drawLine(x(-0.44f), y(-0.30f), x(0.44f), y(-0.30f), stroke)
+        stroke.color = Color.argb(60, 255, 255, 255)
+        c.drawLine(x(-0.46f), y(-0.18f), x(0.46f), y(-0.18f), stroke)
 
-        // đèn hậu
-        fill.color = if (braking) Color.parseColor("#FF3B3B") else Color.parseColor("#7A1E1E")
-        if (braking && effects) {
+        // đèn hậu LED
+        val lit = braking
+        fill.color = if (lit) Color.parseColor("#FF3B3B") else Color.parseColor("#8E1E1E")
+        if (lit && effects) {
             fill.alpha = 90
-            rect.set(x(-0.50f), y(-0.40f), x(-0.16f), y(-0.22f)); c.drawRoundRect(rect, d(10f), d(10f), fill)
-            rect.set(x(0.16f), y(-0.40f), x(0.50f), y(-0.22f)); c.drawRoundRect(rect, d(10f), d(10f), fill)
+            rect.set(x(-0.52f), y(-0.31f), x(-0.10f), y(-0.21f)); c.drawRoundRect(rect, d(8f), d(8f), fill)
+            rect.set(x(0.10f), y(-0.31f), x(0.52f), y(-0.21f)); c.drawRoundRect(rect, d(8f), d(8f), fill)
             fill.alpha = 255
         }
-        rect.set(x(-0.46f), y(-0.36f), x(-0.20f), y(-0.28f)); c.drawRoundRect(rect, d(4f), d(4f), fill)
-        rect.set(x(0.20f), y(-0.36f), x(0.46f), y(-0.28f)); c.drawRoundRect(rect, d(4f), d(4f), fill)
+        rect.set(x(-0.47f), y(-0.29f), x(-0.14f), y(-0.23f)); c.drawRoundRect(rect, d(3f), d(3f), fill)
+        rect.set(x(0.14f), y(-0.29f), x(0.47f), y(-0.23f)); c.drawRoundRect(rect, d(3f), d(3f), fill)
+        fill.color = if (lit) Color.parseColor("#FF6A6A") else Color.argb(90, 255, 60, 60)
+        rect.set(x(-0.14f), y(-0.275f), x(0.14f), y(-0.245f)); c.drawRoundRect(rect, d(2f), d(2f), fill)
 
-        // dải đèn LED nối hai đèn hậu
-        fill.color = if (braking) Color.parseColor("#FF5A5A") else Color.argb(70, 255, 60, 60)
-        rect.set(x(-0.20f), y(-0.345f), x(0.20f), y(-0.315f)); c.drawRoundRect(rect, d(2f), d(2f), fill)
+        // cản sau và khuếch tán gió
+        fill.color = Color.parseColor("#0D1218")
+        path.reset()
+        path.moveTo(x(-0.42f), y(-0.10f))
+        path.lineTo(x(0.42f), y(-0.10f))
+        path.lineTo(x(0.46f), y(-0.02f))
+        path.lineTo(x(-0.46f), y(-0.02f))
+        path.close()
+        c.drawPath(path, fill)
 
-        // cản sau
-        fill.color = Color.parseColor("#17232E")
-        rect.set(x(-0.36f), y(-0.16f), x(0.36f), y(-0.06f)); c.drawRoundRect(rect, d(6f), d(6f), fill)
-
-        // ống xả
+        // ống xả kép
         fill.color = Color.parseColor("#C8D3DE")
-        c.drawCircle(x(-0.13f), y(-0.10f), d(4f), fill)
-        c.drawCircle(x(0.13f), y(-0.10f), d(4f), fill)
+        c.drawCircle(x(-0.22f), y(-0.06f), d(3.5f), fill)
+        c.drawCircle(x(0.22f), y(-0.06f), d(3.5f), fill)
 
-        // viền sáng màu nhấn
+        // bánh sau lộ ra hai bên
+        for (sx in floatArrayOf(-0.46f, 0.46f)) {
+            fill.color = Color.parseColor("#0B0F14")
+            rect.set(x(sx - 0.09f), y(-0.10f), x(sx + 0.09f), y(0.02f))
+            c.drawRoundRect(rect, d(5f), d(5f), fill)
+            fill.color = Color.parseColor("#A9B6C6")
+            rect.set(x(sx - 0.04f), y(-0.07f), x(sx + 0.04f), y(-0.01f))
+            c.drawRoundRect(rect, d(2f), d(2f), fill)
+        }
+
+        // viền màu nhấn
         stroke.strokeWidth = d(1.6f)
         stroke.color = Color.argb(170, Color.red(accent), Color.green(accent), Color.blue(accent))
         c.drawPath(bodyPath, stroke)
-
-        // ánh sáng trên mui
-        stroke.strokeWidth = d(3f)
-        stroke.color = Color.argb(40, 255, 255, 255)
-        path.reset()
-        path.moveTo(x(-0.36f), y(-0.46f))
-        path.quadTo(x(-0.22f), y(-0.66f), x(-0.04f), y(-0.71f))
-        c.drawPath(path, stroke)
     }
 
     override fun onDraw(canvas: Canvas) {

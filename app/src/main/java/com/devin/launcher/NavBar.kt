@@ -1,6 +1,7 @@
 package com.devin.launcher
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Intent
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
@@ -91,6 +92,7 @@ object NavBar {
         if (vertical) bar.addView(slots, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 0, 1f))
         else bar.addView(slots, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
+        bar.addView(navButton(ctx, dark, btn, R.drawable.ic_nav_settings, "Thiết lập") { ctx.startActivity(Intent(ctx, SettingsActivity::class.java)) })
         bar.addView(navButton(ctx, dark, btn, R.drawable.ic_nav_all, "Tất cả ứng dụng", onAllApps))
         bar.addView(divider(ctx, dark, vertical))
 
@@ -256,17 +258,28 @@ object NavBar {
             })
             box.addView(up)
             box.addView(mute)
-            box.addView(label, LinearLayout.LayoutParams(UI.dp(ctx, 34), ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = UI.dp(ctx, 4) })
+            label.setSingleLine(true)
+            label.minWidth = UI.dp(ctx, 40)
+            box.addView(label, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = UI.dp(ctx, 4) })
         }
         return box
     }
 
-    private fun clock(ctx: Context, dark: Boolean, vertical: Boolean): TextClock = TextClock(ctx).apply {
-        format12Hour = "HH:mm"
-        format24Hour = "HH:mm"
-        setTextColor(UI.textColor(dark))
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (vertical) 20f else 26f)
+    private fun clock(ctx: Context, dark: Boolean, vertical: Boolean): LinearLayout = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
+        addView(TextClock(ctx).apply {
+            format12Hour = "HH:mm"; format24Hour = "HH:mm"
+            setTextColor(UI.textColor(dark))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (vertical) 20f else 26f)
+            gravity = Gravity.CENTER
+        })
+        addView(TextClock(ctx).apply {
+            format12Hour = "EEEE, dd/MM/yyyy"; format24Hour = "EEEE, dd/MM/yyyy"
+            setTextColor(UI.mutedColor(dark))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (vertical) 11f else 13f)
+            gravity = Gravity.CENTER
+        })
     }
 
     /** Đa nhiệm cần dịch vụ Trợ năng; nếu chưa bật thì báo cho người dùng biết cách bật. */

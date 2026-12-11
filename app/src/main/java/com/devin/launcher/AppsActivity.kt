@@ -1,6 +1,7 @@
 package com.devin.launcher
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ResolveInfo
@@ -21,13 +22,14 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import java.text.Normalizer
 import kotlin.math.abs
 
 /**
- * Danh sách ứng dụng riêng: tìm kiếm không dấu, bàn phím riêng vừa khung làm việc,
- * hai tab, trang 5 × 2, chấm chỉ trang màu xanh lá. Thanh điều hướng đặt theo kích thước màn hình.
+ * Danh sách ứng dụng: số cột, số hàng và cỡ icon chỉnh được ("Hiển thị").
+ * Tab "Đã ghim" dùng cùng danh sách với thanh điều hướng. Có tìm kiếm không dấu và bàn phím riêng.
  */
 class AppsActivity : Activity() {
 
@@ -50,6 +52,19 @@ class AppsActivity : Activity() {
     private val dark: Boolean get() = UI.isDark(prefs)
     private val leftNav: Boolean get() = Screen.isLeft(this, prefs)
     private fun dp(v: Int) = UI.dp(this, v)
+    /** Bố cục lưới (cột × hàng) người dùng chọn. */
+    private val layoutChoices = listOf(5 to 6, 5 to 8, 4 to 6, 4 to 8, 8 to 8)
+    private val layoutIdx: Int get() = prefs.getInt("gridLayout", 0).coerceIn(0, layoutChoices.size - 1)
+    private val cols: Int get() = layoutChoices[layoutIdx].first
+    private val rows: Int get() = layoutChoices[layoutIdx].second
+    /** Cỡ icon theo chiều cao khả dụng để lưới vừa màn hình. */
+    private val iconDp: Int get() {
+        val usablePx = resources.displayMetrics.heightPixels - UI.dp(this, 330)
+        val rowPx = usablePx / rows.coerceAtLeast(1)
+        return ((rowPx * 0.46f) / resources.displayMetrics.density).toInt().coerceIn(40, 110)
+    }
+    private val labelSp: Float get() = (iconDp * 0.27f).coerceIn(12f, 24f)
+    private val leftPad: Int get() = if (leftNav) dp(104) + dp(28) else dp(40)
 
     private val gestures by lazy {
         GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
@@ -78,58 +93,15 @@ class AppsActivity : Activity() {
                 if (dark) intArrayOf(Color.parseColor("#131A24"), Color.parseColor("#080B10"))
                 else intArrayOf(Color.parseColor("#F8FAFD"), Color.parseColor("#E4EBF5")))
         }
-        val left = leftNav
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            val lpad = if (left) dp(104) + dp(28) else dp(96)
-            setPadding(lpad, dp(40), dp(96), if (left) dp(40) else dp(104))
+            setPadding(leftPad, dp(28), dp(40), if (leftNav) dp(40) else dp(104))
         }
-
-        // hàng trên: quay lại · hai tab · ô tìm kiếm
-        val top = FrameLayout(this)
-        top.addView(Button(this).apply {
-            text = "‹ Quay lại"
-            setTextColor(UI.textColor(dark))
-            background = pill(22, 40)
-            setOnClickListener { finish() }
-            UI.pressable(this)
-        }, FrameLayout.LayoutParams(dp(200), dp(60), Gravity.START or Gravity.CENTER_VERTICAL))
-
-        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        tabAll = tabView("Tất cả ứng dụng") { select(0) }
-        tabPinned = tabView("Đã ghim") { select(1) }
-        tabs.addView(tabAll, LinearLayout.LayoutParams(wrapC, wrapC).apply { rightMargin = dp(30) })
-        tabs.addView(tabPinned, LinearLayout.LayoutParams(wrapC, wrapC))
-        top.addView(tabs, FrameLayout.LayoutParams(wrapC, wrapC, Gravity.CENTER))
-
-        search = EditText(this).apply {
-            hint = "Tìm ứng dụng"
-            maxLines = 1
-            setTextColor(UI.textColor(dark))
-            setHintTextColor(UI.mutedColor(dark))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            setPadding(dp(22), 0, dp(22), 0)
-            background = pill(30, 40)
-            setShowSoftInputOnFocus(false)   // không mở bàn phím hệ thống
-            setOnClickListener { showKeyboard(true) }
-            setOnFocusChangeListener { _, has -> showKeyboard(has) }
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    query = normalize(s?.toString()?.trim() ?: "")
-                    page = 0
-                    build()
-                }
-                override fun afterTextChanged(s: Editable?) {}
-            })
-        }
-        top.addView(search, FrameLayout.LayoutParams(dp(320), dp(60), Gravity.END or Gravity.CENTER_VERTICAL))
-        col.addView(top, LinearLayout.LayoutParams(matchP, dp(64)))
+        col.addView(buildHeader(), LinearLayout.LayoutParams(matchP, wrapC))
 
         pagesHost = FrameLayout(this).apply { clipChildren = true }
-        col.addView(pagesHost, LinearLayout.LayoutParams(matchP, 0, 1f).apply { topMargin = dp(20) })
+        col.addView(pagesHost, LinearLayout.LayoutParams(matchP, 0, 1f).apply { topMargin = dp(16) })
 
-        // bàn phím riêng: chiều rộng không vượt khung làm việc, nằm trong cột nội dung
         keyboard = OnScreenKeyboard(
             this, dark, keyboardWidth(),
             onText = { search.append(it) },
@@ -147,16 +119,16 @@ class AppsActivity : Activity() {
         col.addView(kbWrap, LinearLayout.LayoutParams(matchP, wrapC).apply { topMargin = dp(12) })
 
         pips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        col.addView(pips, LinearLayout.LayoutParams(matchP, wrapC).apply { topMargin = dp(16) })
-
+        col.addView(pips, LinearLayout.LayoutParams(matchP, wrapC).apply { topMargin = dp(12) })
         root.addView(col, FrameLayout.LayoutParams(matchP, matchP))
+
         navHost = FrameLayout(this)
-        root.addView(navHost, if (left) FrameLayout.LayoutParams(dp(104), matchP, Gravity.START)
+        root.addView(navHost, if (leftNav) FrameLayout.LayoutParams(dp(104), matchP, Gravity.START)
         else FrameLayout.LayoutParams(matchP, dp(88), Gravity.BOTTOM))
-        refreshNav()
         setContentView(root)
 
         apps = UI.loadApps(this)
+        refreshNav()
         select(0)
     }
 
@@ -166,16 +138,87 @@ class AppsActivity : Activity() {
         if (fresh.map { UI.key(it) } != apps.map { UI.key(it) }) {
             apps = fresh
             build()
+            refreshNav()
         }
     }
 
-    /** Chiều rộng bàn phím: không vượt phần màn hình còn lại sau thanh điều hướng và lề. */
-    private fun keyboardWidth(): Int {
-        val screen = resources.displayMetrics.widthPixels
-        val navW = if (leftNav) dp(104) else 0
-        val lpad = if (leftNav) dp(104) + dp(28) else dp(96)
-        val avail = screen - navW - lpad - dp(96)
-        return minOf(avail, dp(1040)).coerceAtLeast(dp(480))
+    private fun buildHeader(): LinearLayout {
+        val h = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        h.addView(Button(this).apply {
+            text = "‹ Quay lại"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextColor(UI.textColor(dark))
+            minimumHeight = dp(60)
+            background = pill(22, 40)
+            setOnClickListener { finish() }
+            UI.pressable(this)
+        }, LinearLayout.LayoutParams(wrapC, wrapC).apply { rightMargin = dp(16) })
+        tabAll = tabView("Tất cả ứng dụng") { select(0) }
+        tabPinned = tabView("Đã ghim") { select(1) }
+        h.addView(tabAll, LinearLayout.LayoutParams(wrapC, wrapC).apply { rightMargin = dp(8) })
+        h.addView(tabPinned, LinearLayout.LayoutParams(wrapC, wrapC))
+        h.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f))
+        h.addView(Button(this).apply {
+            text = "Hiển thị"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextColor(UI.textColor(dark))
+            minimumHeight = dp(60)
+            background = pill(22, 40)
+            setOnClickListener { showDensity() }
+            UI.pressable(this)
+        }, LinearLayout.LayoutParams(wrapC, wrapC).apply { rightMargin = dp(12) })
+        search = EditText(this).apply {
+            hint = "Tìm ứng dụng"
+            maxLines = 1
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextColor(UI.textColor(dark))
+            setHintTextColor(UI.mutedColor(dark))
+            setPadding(dp(22), dp(12), dp(22), dp(12))
+            background = pill(30, 40)
+            setShowSoftInputOnFocus(false)
+            setOnClickListener { showKeyboard(true) }
+            setOnFocusChangeListener { _, has -> showKeyboard(has) }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    query = normalize(s?.toString()?.trim() ?: "")
+                    page = 0
+                    build()
+                }
+                override fun afterTextChanged(s: Editable?) {}
+            })
+        }
+        h.addView(search, LinearLayout.LayoutParams(dp(300), wrapC))
+        return h
+    }
+
+    private fun showDensity() {
+        val labels = Array<CharSequence>(layoutChoices.size) { i -> "${layoutChoices[i].first} × ${layoutChoices[i].second}" }
+        AlertDialog.Builder(this)
+            .setTitle("Hiển thị ứng dụng (cột × hàng)")
+            .setSingleChoiceItems(labels, layoutIdx) { dialog, which ->
+                prefs.edit().putInt("gridLayout", which).apply()
+                page = 0
+                build()
+                dialog.dismiss()
+            }
+            .setNegativeButton("Đóng", null)
+            .show()
+    }
+
+    private fun densityLabel(text: String): TextView = TextView(this).apply {
+        this.text = text
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+        setTextColor(UI.textColor(dark))
+        setPadding(0, dp(10), 0, dp(4))
+    }
+
+    private fun listen(sb: SeekBar, action: (Int) -> Unit) {
+        sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) { if (fromUser) action(p) }
+            override fun onStartTrackingTouch(s: SeekBar?) {}
+            override fun onStopTrackingTouch(s: SeekBar?) {}
+        })
     }
 
     private fun refreshNav() {
@@ -185,8 +228,15 @@ class AppsActivity : Activity() {
             onBack = { finish() },
             onHome = { goHome() },
             onAllApps = { select(0) },
-            onChanged = { refreshNav() }
+            onChanged = { build(); refreshNav() }
         ), FrameLayout.LayoutParams(matchP, matchP))
+    }
+
+    private fun keyboardWidth(): Int {
+        val screen = resources.displayMetrics.widthPixels
+        val navW = if (leftNav) dp(104) else 0
+        val avail = screen - navW - leftPad - dp(40)
+        return minOf(avail, dp(1040)).coerceAtLeast(dp(480))
     }
 
     private fun showKeyboard(show: Boolean) {
@@ -194,7 +244,6 @@ class AppsActivity : Activity() {
         keyboard.visibility = if (show) View.VISIBLE else View.GONE
     }
 
-    /** Bỏ dấu tiếng Việt để tìm "cai dat" ra "Cài đặt". */
     private fun normalize(s: String): String {
         val d = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
         return d.replace('đ', 'd').replace('Đ', 'D').lowercase()
@@ -209,7 +258,7 @@ class AppsActivity : Activity() {
     private fun tabView(label: String, action: () -> Unit): TextView = TextView(this).apply {
         text = label
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-        setPadding(dp(16), dp(10), dp(16), dp(10))
+        setPadding(dp(18), dp(12), dp(18), dp(12))
         setOnClickListener { action() }
     }
 
@@ -233,14 +282,10 @@ class AppsActivity : Activity() {
         build()
     }
 
-    private fun currentList(): List<ResolveInfo> {
-        val base = if (tab == 0) apps else UI.pinnedInfos(prefs, apps)
-        if (query.isEmpty()) return base
-        return base.filter { normalize(it.loadLabel(packageManager).toString()).contains(query) }
-    }
-
     private fun build() {
-        val list = currentList()
+        val base = if (tab == 0) apps else UI.pinnedInfos(prefs, apps)
+        val list = if (query.isEmpty()) base
+        else base.filter { normalize(it.loadLabel(packageManager).toString()).contains(query) }
         pagesHost.removeAllViews()
         pageViews.clear()
 
@@ -255,19 +300,20 @@ class AppsActivity : Activity() {
             return
         }
 
-        val count = (list.size + 9) / 10
+        val perPage = cols * rows
+        val count = (list.size + perPage - 1) / perPage
         for (p in 0 until count) {
             val pv = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            val slice = list.drop(p * 10).take(10)
-            for (r in 0 until 2) {
+            val slice = list.drop(p * perPage).take(perPage)
+            for (r in 0 until rows) {
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                for (c in 0 until 5) {
-                    val info = slice.getOrNull(r * 5 + c)
+                for (c in 0 until cols) {
+                    val info = slice.getOrNull(r * cols + c)
                     if (info != null) {
                         row.addView(
-                            UI.tile(this, info, prefs.getFloat("textSp", 24f), prefs.getInt("iconDp", 90), dark,
+                            UI.tile(this, info, labelSp, iconDp, dark,
                                 onTap = { UI.launch(this, it) },
-                                onLong = { i, v -> UI.showMenu(this, v, i, prefs, apps) { build() } }
+                                onLong = { i, v -> UI.showMenu(this, v, i, prefs, apps) { build(); refreshNav() } }
                             ),
                             LinearLayout.LayoutParams(0, matchP, 1f)
                         )
@@ -280,7 +326,6 @@ class AppsActivity : Activity() {
             pagesHost.addView(pv, FrameLayout.LayoutParams(matchP, matchP))
             pageViews.add(pv)
         }
-
         buildPips(count)
         page = page.coerceIn(0, count - 1)
         pagesHost.post { positionPages(animate = false) }

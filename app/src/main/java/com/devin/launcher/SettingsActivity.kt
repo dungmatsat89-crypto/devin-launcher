@@ -51,6 +51,13 @@ class SettingsActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(200), dp(60)))
         col.addView(title("Thiết lập DEVIN"), LinearLayout.LayoutParams(matchP, wrapC).apply { topMargin = dp(18); bottomMargin = dp(14) })
 
+        col.addView(TextView(this).apply {
+            val v = StatusCluster.lastVoltageV
+            text = if (v > 0) String.format(java.util.Locale.US, "Điện áp máy đọc được: %.1f V (pin thiết bị)", v)
+            else "Điện áp máy: chưa đọc được (máy không báo số đo pin)"
+            setTextColor(UI.mutedColor(dark))
+            textSize = 16f
+        }, LinearLayout.LayoutParams(matchP, wrapC).apply { bottomMargin = dp(12) })
         col.addView(stepper("Cỡ chữ", { "${prefs.getFloat("textSp", 24f).toInt()} sp" },
             { prefs.edit().putFloat("textSp", (prefs.getFloat("textSp", 24f) - 2f).coerceAtLeast(14f)).apply() },
             { prefs.edit().putFloat("textSp", (prefs.getFloat("textSp", 24f) + 2f).coerceAtMost(36f)).apply() }), rowLp())
