@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 
 /**
  * Tóm tắt trạng thái máy để sao chép gửi người hỗ trợ: quyền, màn hình chính, điện áp, TPMS, widget.
@@ -22,6 +23,8 @@ object Diagnostics {
         sb.append("DEVIN ").append(version).append('\n')
         sb.append("Android ").append(Build.VERSION.RELEASE).append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\n")
         sb.append("Quyền chỉnh âm lượng: ").append(granted(ctx, "android.permission.MODIFY_AUDIO_SETTINGS")).append('\n')
+        sb.append("Quyền độ sáng máy: ").append(if (Settings.System.canWrite(ctx)) "có" else "chưa có").append('\n')
+        sb.append("Âm lượng luồng nhạc: ").append(NavBar.lastVolumeNote).append('\n')
         sb.append("Màn hình chính: ")
         if (Build.VERSION.SDK_INT >= 29) {
             val rm = ctx.getSystemService(RoleManager::class.java)

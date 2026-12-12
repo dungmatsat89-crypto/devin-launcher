@@ -105,18 +105,7 @@ class SettingsActivity : Activity() {
             else Toast.makeText(this, "Chưa chọn ứng dụng nhà sản xuất", Toast.LENGTH_SHORT).show()
         }, rowLp())
         col.addView(action("Đặt DEVIN làm màn hình chính") {
-            if (Build.VERSION.SDK_INT >= 29) {
-                val rm = getSystemService(RoleManager::class.java)
-                when {
-                    rm == null || !rm.isRoleAvailable(RoleManager.ROLE_HOME) ->
-                        Toast.makeText(this, "Máy không cho chọn màn hình chính. Dùng ADB (xem TPMS_CONNECT.md)", Toast.LENGTH_LONG).show()
-                    rm.isRoleHeld(RoleManager.ROLE_HOME) ->
-                        Toast.makeText(this, "DEVIN đã là màn hình chính", Toast.LENGTH_SHORT).show()
-                    else -> startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_HOME), 77)
-                }
-            } else {
-                Toast.makeText(this, "Cần Android 10 trở lên. Dùng ADB (xem TPMS_CONNECT.md)", Toast.LENGTH_LONG).show()
-            }
+            setAsHome()
         }, rowLp())
         col.addView(action("Chẩn đoán (để sao chép gửi người hỗ trợ)") {
             val text = Diagnostics.report(this, prefs)

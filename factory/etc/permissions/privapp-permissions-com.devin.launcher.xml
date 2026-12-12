@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Dùng khi DEVIN nằm trong /system/priv-app/DEVIN/.
+  Chỉ những quyền đặc quyền (privileged) được khai báo trong manifest mới được cấp.
+  Nếu firmware không bật ro.control_privapp_permissions, file này không có tác dụng.
+-->
+<permissions>
+    <privapp-permissions package="com.devin.launcher">
+        <permission name="android.permission.WRITE_SECURE_SETTINGS" />
+        <permission name="android.permission.REBOOT" />
+        <permission name="android.permission.BIND_APPWIDGET" />
+    </privapp-permissions>
+</permissions>

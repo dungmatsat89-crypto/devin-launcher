@@ -1,5 +1,7 @@
 package com.devin.launcher
 
+import android.provider.Settings
+import android.net.Uri
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.app.Activity
@@ -94,6 +96,7 @@ object NavBar {
 
         bar.addView(navButton(ctx, dark, btn, R.drawable.ic_nav_settings, "Thiết lập") { ctx.startActivity(Intent(ctx, SettingsActivity::class.java)) })
         bar.addView(navButton(ctx, dark, btn, R.drawable.ic_nav_all, "Tất cả ứng dụng", onAllApps))
+        bar.addView(navButton(ctx, dark, btn, R.drawable.ic_nav_brightness, "Độ sáng") { brightnessDialog(ctx) })
         bar.addView(divider(ctx, dark, vertical))
 
         bar.addView(volumeGroup(ctx, dark, vertical, btn),
@@ -217,6 +220,65 @@ object NavBar {
         }
     }
 
+    /** Kết quả lần đổi âm lượng gần nhất, để ghi vào Chẩn đoán. */
+    @Volatile var lastVolumeNote: String = "chưa thử"
+
+    /**
+     * Độ sáng: khi đã cấp quyền thì chỉnh độ sáng của máy; chưa có quyền thì chỉnh độ sáng cửa sổ DEVIN
+     * và cung cấp nút mở màn hình cấp quyền.
+     */
+    private fun brightnessDialog(ctx: Context) {
+        val canSystem = Settings.System.canWrite(ctx)
+        val current = try {
+            if (canSystem) Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) * 100 / 255
+            else 60
+        } catch (e: Exception) { 60 }
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(UI.dp(ctx, 24), UI.dp(ctx, 12), UI.dp(ctx, 24), UI.dp(ctx, 8))
+        }
+        box.addView(TextView(ctx).apply {
+            text = if (canSystem) "Độ sáng máy" else "Chưa cấp quyền độ sáng máy: chỉ đổi độ sáng màn DEVIN"
+            textSize = 16f
+        })
+        val seek = SeekBar(ctx).apply {
+            max = 100
+            progress = current.coerceIn(5, 100)
+        }
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                if (fromUser) applyBrightness(ctx, p)
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+        box.addView(seek, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val builder = AlertDialog.Builder(ctx).setTitle("Độ sáng").setView(box)
+            .setPositiveButton("Đóng", null)
+        if (!canSystem) {
+            builder.setNeutralButton("Cấp quyền độ sáng máy") { _, _ ->
+                ctx.startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${ctx.packageName}")))
+            }
+        }
+        builder.show()
+    }
+
+    private fun applyBrightness(ctx: Context, percent: Int) {
+        val f = percent.coerceIn(5, 100) / 100f
+        (ctx as? Activity)?.window?.let { w ->
+            val lp = w.attributes
+            lp.screenBrightness = f
+            w.attributes = lp
+        }
+        if (Settings.System.canWrite(ctx)) {
+            try {
+                Settings.System.putInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+                Settings.System.putInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS, (f * 255).toInt())
+            } catch (e: Exception) { }
+        }
+    }
+
     private fun volumeGroup(ctx: Context, dark: Boolean, vertical: Boolean, btn: Int): LinearLayout {
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val stream = AudioManager.STREAM_MUSIC
@@ -248,9 +310,36 @@ object NavBar {
             seek?.progress = v
         }
         fun setVol(v: Int) { safeSet(ctx, am, stream, v.coerceIn(0, maxVol)); sync() }
+        fun changeVolume(delta: Int) {
+            val before = am.getStreamVolume(stream)
+            val target = (before + delta).coerceIn(0, maxVol)
+            if (target == before) { sync(); return }
+            try {
+                am.setStreamVolume(stream, target, AudioManager.FLAG_SHOW_UI)
+            } catch (e: SecurityException) {
+                lastVolumeNote = "thiếu quyền MODIFY_AUDIO_SETTINGS"
+                Toast.makeText(ctx, "Thiếu quyền chỉnh âm lượng", Toast.LENGTH_LONG).show()
+                sync()
+                return
+            }
+            if (am.getStreamVolume(stream) == before) {
+                try {
+                    am.adjustStreamVolume(stream,
+                        if (delta > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER,
+                        AudioManager.FLAG_SHOW_UI)
+                } catch (e: SecurityException) { }
+            }
+            val after = am.getStreamVolume(stream)
+            lastVolumeNote = if (after == before) "máy không đổi giá trị (vẫn $before/$maxVol)"
+                             else "đổi $before → $after trên tối đa $maxVol"
+            if (after == before) {
+                Toast.makeText(ctx, "Máy không đổi được âm lượng bằng lệnh này (xem Chẩn đoán)", Toast.LENGTH_LONG).show()
+            }
+            sync()
+        }
 
-        val up = navButton(ctx, dark, btn, R.drawable.ic_nav_vol_up, "Tăng âm lượng") { setVol(am.getStreamVolume(stream) + 1) }
-        val down = navButton(ctx, dark, btn, R.drawable.ic_nav_vol_down, "Giảm âm lượng") { setVol(am.getStreamVolume(stream) - 1) }
+        val up = navButton(ctx, dark, btn, R.drawable.ic_nav_vol_up, "Tăng âm lượng") { changeVolume(1) }
+        val down = navButton(ctx, dark, btn, R.drawable.ic_nav_vol_down, "Giảm âm lượng") { changeVolume(-1) }
         val mute = navButton(ctx, dark, btn, R.drawable.ic_nav_volume, "Tắt tiếng") {}
         mute.setOnClickListener {
             am.adjustStreamVolume(stream, AudioManager.ADJUST_TOGGLE_MUTE, 0)
