@@ -589,7 +589,7 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Máy chưa có ứng dụng nào có cửa sổ (widget)", Toast.LENGTH_LONG).show()
             return
         }
-        val labels = Array<CharSequence>(providers.size) { providers[it].loadLabel(packageManager).toString() }
+        val labels = Array<CharSequence>(providers.size) { providers[it].loadLabel(packageManager).toString() + "  ·  " + providers[it].provider.packageName }
         AlertDialog.Builder(this)
             .setTitle("Chọn cửa sổ cho ô này")
             .setItems(labels) { _, which -> bindWidget(i, providers[which]) }
@@ -606,7 +606,7 @@ class MainActivity : Activity() {
                 Toast.LENGTH_LONG).show()
             list.size == 1 -> bindWidget(i, list[0])
             else -> {
-                val labels = Array<CharSequence>(list.size) { list[it].loadLabel(packageManager).toString() }
+                val labels = Array<CharSequence>(list.size) { list[it].loadLabel(packageManager).toString() + "  ·  " + list[it].provider.packageName }
                 AlertDialog.Builder(this).setTitle("Chọn cửa sổ")
                     .setItems(labels) { _, which -> bindWidget(i, list[which]) }
                     .setNegativeButton("Hủy", null).show()

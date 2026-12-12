@@ -1,6 +1,10 @@
 package com.devin.launcher
 
 import android.app.Activity
+import android.content.ClipboardManager
+import android.content.ClipData
+import android.content.Context
+import android.app.AlertDialog
 import android.app.role.RoleManager
 import android.os.Build
 import android.content.Intent
@@ -113,6 +117,19 @@ class SettingsActivity : Activity() {
             } else {
                 Toast.makeText(this, "Cần Android 10 trở lên. Dùng ADB (xem TPMS_CONNECT.md)", Toast.LENGTH_LONG).show()
             }
+        }, rowLp())
+        col.addView(action("Chẩn đoán (để sao chép gửi người hỗ trợ)") {
+            val text = Diagnostics.report(this, prefs)
+            AlertDialog.Builder(this)
+                .setTitle("Chẩn đoán DEVIN")
+                .setMessage(text)
+                .setPositiveButton("Sao chép") { _, _ ->
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("DEVIN", text))
+                    Toast.makeText(this, "Đã sao chép", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Đóng", null)
+                .show()
         }, rowLp())
         col.addView(action("Đặt lại ghim mặc định") {
             prefs.edit().remove("navpins").apply()
