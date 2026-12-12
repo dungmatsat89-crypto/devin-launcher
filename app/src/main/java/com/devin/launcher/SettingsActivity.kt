@@ -1,6 +1,8 @@
 package com.devin.launcher
 
 import android.app.Activity
+import android.app.role.RoleManager
+import android.os.Build
 import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.Color
@@ -77,6 +79,41 @@ class SettingsActivity : Activity() {
             prefs.edit().putBoolean("fx", it).apply()
         }, rowLp())
 
+        col.addView(choice("Kết nối áp suất lốp",
+            listOf("broadcast" to "Ứng dụng thứ ba", "vendor" to "Nhà sản xuất"),
+            { Tpms.source(prefs) }) { prefs.edit().putString("tpmsSource", it).apply() }, rowLp())
+        col.addView(action("Chọn ứng dụng của nhà sản xuất") {
+            val all = UI.loadApps(this)
+            val cands = Tpms.vendorCandidates(all, packageManager)
+            if (cands.isEmpty()) {
+                Toast.makeText(this, "Không tìm thấy ứng dụng của nhà sản xuất trên máy", Toast.LENGTH_LONG).show()
+            } else {
+                AppPicker.show(this, cands, "Ứng dụng nhà sản xuất") { info ->
+                    prefs.edit().putString("tpmsVendor", info.activityInfo.packageName).apply()
+                    Toast.makeText(this, "Đã chọn: " + info.loadLabel(packageManager), Toast.LENGTH_SHORT).show()
+                }
+            }
+        }, rowLp())
+        col.addView(action("Mở ứng dụng nhà sản xuất đã chọn") {
+            val pkg = prefs.getString("tpmsVendor", null)
+            val launch = pkg?.let { packageManager.getLaunchIntentForPackage(it) }
+            if (launch != null) startActivity(launch)
+            else Toast.makeText(this, "Chưa chọn ứng dụng nhà sản xuất", Toast.LENGTH_SHORT).show()
+        }, rowLp())
+        col.addView(action("Đặt DEVIN làm màn hình chính") {
+            if (Build.VERSION.SDK_INT >= 29) {
+                val rm = getSystemService(RoleManager::class.java)
+                when {
+                    rm == null || !rm.isRoleAvailable(RoleManager.ROLE_HOME) ->
+                        Toast.makeText(this, "Máy không cho chọn màn hình chính. Dùng ADB (xem TPMS_CONNECT.md)", Toast.LENGTH_LONG).show()
+                    rm.isRoleHeld(RoleManager.ROLE_HOME) ->
+                        Toast.makeText(this, "DEVIN đã là màn hình chính", Toast.LENGTH_SHORT).show()
+                    else -> startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_HOME), 77)
+                }
+            } else {
+                Toast.makeText(this, "Cần Android 10 trở lên. Dùng ADB (xem TPMS_CONNECT.md)", Toast.LENGTH_LONG).show()
+            }
+        }, rowLp())
         col.addView(action("Đặt lại ghim mặc định") {
             prefs.edit().remove("navpins").apply()
             UI.savePins(prefs, UI.defaultPinKeys(UI.loadApps(this)))

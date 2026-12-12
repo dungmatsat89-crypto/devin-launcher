@@ -7,7 +7,9 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Context
+import android.appwidget.AppWidgetProviderInfo
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
@@ -56,6 +58,11 @@ import kotlin.math.abs
  */
 class MainActivity : Activity() {
 
+    companion object {
+        private const val REQ_BIND = 9101
+        private const val REQ_CONFIG = 9102
+    }
+
     private val matchP = ViewGroup.LayoutParams.MATCH_PARENT
     private val wrapC = ViewGroup.LayoutParams.WRAP_CONTENT
     private val defaults = listOf("speed", "music", "map")
@@ -68,7 +75,17 @@ class MainActivity : Activity() {
     private lateinit var scrim: View
     private lateinit var blackout: View
 
-    private var road: RoadView? = null
+    private var speedText: TextView? = null
+    private var tpmsView: TpmsView? = null
+    private var mapPip: MapPipView? = null
+    private lateinit var expandLayer: FrameLayout
+    private var pendingSlot = -1
+    private var pendingWidgetId = -1
+    private var pendingProvider: AppWidgetProviderInfo? = null
+    private var tyreFoot: TextView? = null
+    private var gpsSpeed = 0f
+    private var gpsFix = false
+    private val tpmsReceiver = TpmsReceiver()
     private var tripTime: TextView? = null
     private var tripDist: TextView? = null
     private var mediaTitle: TextView? = null
@@ -91,12 +108,9 @@ class MainActivity : Activity() {
     private val locationManager by lazy { getSystemService(Context.LOCATION_SERVICE) as LocationManager }
     private val locationListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
-            val r = road ?: return
-            r.hasFix = true
-            r.accuracyM = if (location.hasAccuracy()) location.accuracy else 0f
+            gpsFix = true
             val kmh = if (location.hasSpeed()) location.speed * 3.6f else 0f
-            r.speedKmh = if (kmh < 2f) 0f else kmh
-            if (location.hasBearing() && kmh >= 2f) r.headingDeg = location.bearing
+            gpsSpeed = if (kmh < 2f) 0f else kmh
             lastFixTime = SystemClock.elapsedRealtime()
         }
         override fun onProviderEnabled(provider: String) {}
@@ -128,13 +142,13 @@ class MainActivity : Activity() {
     private val fx: Boolean get() = prefs.getBoolean("fx", true)
     private val leftNav: Boolean get() = Screen.isLeft(this, prefs)
     private fun dp(v: Int) = UI.dp(this, v)
-    private fun padL(): Int = if (leftNav) dp(28) else dp(40)
+    private fun padL(): Int = dp(12)
 
     private fun card(radius: Int, sc: Float): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         background = UI.card(this@MainActivity, radius, dark)
-        val p = (26 * sc).toInt()
-        setPadding(dp(p), dp(56), dp(p), dp((p * 0.85f).toInt()))
+        val p = (16 * sc).toInt()
+        setPadding(dp(p), dp(44), dp(p), dp((p * 0.7f).toInt()))
     }
 
     // ============================================================ vòng đời
@@ -154,7 +168,7 @@ class MainActivity : Activity() {
 
         slotHost = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         root.addView(slotHost, FrameLayout.LayoutParams(matchP, matchP).apply {
-            if (leftNav) leftMargin = dp(104) else bottomMargin = dp(104)
+            if (leftNav) leftMargin = dp(104) else bottomMargin = dp(88)
         })
 
         navHost = FrameLayout(this)
@@ -177,6 +191,12 @@ class MainActivity : Activity() {
             setOnClickListener { wake() }
         }
         root.addView(blackout, FrameLayout.LayoutParams(matchP, matchP))
+        expandLayer = FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(170, 0, 0, 0))
+            visibility = View.GONE
+            setOnClickListener { hideExpand() }
+        }
+        root.addView(expandLayer, FrameLayout.LayoutParams(matchP, matchP))
 
         setContentView(root)
         applyBrightness()
@@ -197,17 +217,46 @@ class MainActivity : Activity() {
         if (changed) { buildSlots(); refreshNav() }
         handler.post(ticker)
         startLocation()
+        registerReceiver(tpmsReceiver, IntentFilter(Tpms.ACTION))
     }
 
     override fun onPause() {
         super.onPause()
         handler.removeCallbacks(ticker)
         stopLocation()
+        try { unregisterReceiver(tpmsReceiver) } catch (e: Exception) {}
     }
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, perms, results)
         startLocation()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        WidgetHost.start(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        WidgetHost.stop(this)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val slot = pendingSlot
+        val id = pendingWidgetId
+        val info = pendingProvider
+        if (slot < 0 || id < 0 || info == null) return
+        when (requestCode) {
+            REQ_BIND -> if (resultCode == RESULT_OK) finishBind(slot, id, info) else { WidgetHost.release(this, id); clearPending() }
+            REQ_CONFIG -> { setSlot(slot, "widget:$id"); clearPending() }
+        }
+    }
+
+    private fun clearPending() {
+        pendingSlot = -1; pendingWidgetId = -1; pendingProvider = null
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -223,14 +272,14 @@ class MainActivity : Activity() {
     private val ticker = object : Runnable {
         override fun run() {
             refreshMedia()
-            road?.let { r ->
-                if (r.hasFix && SystemClock.elapsedRealtime() - lastFixTime > 4000L) {
-                    r.hasFix = false; r.speedKmh = 0f; r.headingDeg = -1f
-                }
-                if (r.speedKmh > 0.5f) { tripSec += 1.0; tripKm += r.speedKmh / 3600.0 }
-                tripTime?.text = fmtTime(tripSec)
-                tripDist?.text = String.format(Locale.US, "%.2f km", tripKm)
-            }
+            if (gpsFix && SystemClock.elapsedRealtime() - lastFixTime > 4000L) { gpsFix = false; gpsSpeed = 0f }
+            if (gpsSpeed > 0.5f) { tripSec += 1.0; tripKm += gpsSpeed / 3600.0 }
+            speedText?.text = gpsSpeed.toInt().toString()
+            tripTime?.text = fmtTime(tripSec)
+            tripDist?.text = String.format(Locale.US, "%.2f km", tripKm)
+            tpmsView?.speedKmh = gpsSpeed
+            mapPip?.speedKmh = gpsSpeed
+            refreshTyres()
             handler.postDelayed(this, 1000)
         }
     }
@@ -298,11 +347,14 @@ class MainActivity : Activity() {
 
     private fun buildSlots() {
         slotHost.removeAllViews()
-        road = null; tripTime = null; tripDist = null
+        tripTime = null; tripDist = null
         mediaTitle = null; mediaArtist = null; mediaArt = null; playButton = null; seekBar = null; timeText = null
-        slotHost.setPadding(padL(), dp(40), dp(40), dp(12))
+        slotHost.setPadding(padL(), dp(6), dp(6), dp(4))
         val values = slotValues()
+        val weights = slotWeights(values.size)
+        val cells = ArrayList<FrameLayout>()
         values.forEachIndexed { i, v ->
+            if (i > 0) slotHost.addView(seamView(i - 1, weights, cells), LinearLayout.LayoutParams(dp(16), matchP))
             val compact = prefs.getBoolean("slotc_$i", false)
             val sc = if (compact) 0.78f else 1f
             val content = when {
@@ -310,6 +362,7 @@ class MainActivity : Activity() {
                 v == "music" -> buildMusic(sc)
                 v == "map" -> buildMap(sc)
                 v.startsWith("app:") -> buildAppCard(v.removePrefix("app:"), sc)
+                v.startsWith("widget:") -> buildWidgetSlot(i, v.removePrefix("widget:").toIntOrNull() ?: -1, sc)
                 else -> buildSpeed(sc)
             }
             val cell = FrameLayout(this)
@@ -317,10 +370,55 @@ class MainActivity : Activity() {
             cell.addView(moreButton(i), FrameLayout.LayoutParams(dp(64), dp(40), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
                 topMargin = dp(6)
             })
-            slotHost.addView(cell, LinearLayout.LayoutParams(0, matchP, 1f).apply {
-                if (i > 0) leftMargin = dp(20)
-            })
+            cells.add(cell)
+            slotHost.addView(cell, LinearLayout.LayoutParams(0, matchP, weights[i]))
         }
+    }
+
+    /** Độ rộng từng pip (trọng số), lưu lại sau khi kéo. */
+    private fun slotWeights(n: Int): FloatArray {
+        val saved = prefs.getString("slotw", null)?.split(",")?.map { it.toFloatOrNull() ?: 1f }
+        return FloatArray(n) { i -> saved?.getOrNull(i)?.coerceIn(0.4f, 3f) ?: 1f }
+    }
+
+    private fun saveWeights(weights: FloatArray) {
+        prefs.edit().putString("slotw", weights.joinToString(",")).apply()
+    }
+
+    /** Thanh kéo nằm ở tiếp giáp giữa pip [left] và pip [left+1]: kéo để đổi độ rộng hai pip. */
+    private fun seamView(left: Int, weights: FloatArray, cells: List<FrameLayout>): View {
+        val wrap = FrameLayout(this)
+        wrap.addView(View(this).apply { background = pillBg(4, 90) },
+            FrameLayout.LayoutParams(dp(6), matchP, Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(24); bottomMargin = dp(24) })
+        var startX = 0f
+        var startW = 0f
+        wrap.setOnTouchListener { _, ev ->
+            val right = left + 1
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { startX = ev.rawX; startW = weights[left]; true }
+                MotionEvent.ACTION_MOVE -> {
+                    if (right < cells.size) {
+                        val pairTotal = weights[left] + weights[right]
+                        val pairPx = (cells[left].width + cells[right].width).toFloat()
+                        if (pairPx > 0f && pairTotal > 0f) {
+                            val pxPerW = pairPx / pairTotal
+                            val newLeft = (startW + (ev.rawX - startX) / pxPerW).coerceIn(0.4f, pairTotal - 0.4f)
+                            weights[left] = newLeft
+                            weights[right] = pairTotal - newLeft
+                            val lpLeft = cells[left].layoutParams as LinearLayout.LayoutParams
+                            lpLeft.weight = weights[left]
+                            val lpRight = cells[right].layoutParams as LinearLayout.LayoutParams
+                            lpRight.weight = weights[right]
+                            slotHost.requestLayout()
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { saveWeights(weights); true }
+                else -> true
+            }
+        }
+        return wrap
     }
 
     /** Nút ⋯ nằm giữa đầu ô, bên trong khung hiển thị của ô. */
@@ -338,6 +436,7 @@ class MainActivity : Activity() {
         val popup = PopupMenu(this, anchor)
         val m = popup.menu
         m.add(0, 1, 0, "Thay bằng ứng dụng…")
+        m.add(0, 8, 7, "Thay bằng widget…")
         m.add(0, 2, 1, "Tốc độ")
         m.add(0, 3, 2, "Âm nhạc")
         m.add(0, 4, 3, "Bản đồ")
@@ -347,7 +446,8 @@ class MainActivity : Activity() {
         if (i < 2) m.add(0, 7, 6, "Chuyển sang phải")
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
-                1 -> AppPicker.show(this, apps, "Chọn ứng dụng cho ô này") { info -> setSlot(i, "app:" + UI.key(info)) }
+                1 -> AppPicker.show(this, apps, "Chọn ứng dụng cho ô này") { info -> pickAppWindow(i, info.activityInfo.packageName) }
+                8 -> openWidgetPicker(i)
                 2 -> setSlot(i, "speed")
                 3 -> setSlot(i, "music")
                 4 -> setSlot(i, "map")
@@ -366,37 +466,173 @@ class MainActivity : Activity() {
         val c = card(32, sc)
         c.addView(TextClock(this).apply {
             format12Hour = "HH:mm"; format24Hour = "HH:mm"
-            setTextColor(tc); setTextSize(TypedValue.COMPLEX_UNIT_SP, 64f * sc)
+            setTextColor(tc); setTextSize(TypedValue.COMPLEX_UNIT_SP, 56f * sc)
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
         })
         c.addView(TextClock(this).apply {
             format12Hour = "EEEE, dd/MM/yyyy"; format24Hour = "EEEE, dd/MM/yyyy"
-            setTextColor(mc); setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f * sc)
+            setTextColor(mc); setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * sc)
         })
-        val r = RoadView(this).apply {
-            effects = fx
-            setOnClickListener { demo = !demo }
-            UI.pressable(this)
+        val sp = TextView(this).apply {
+            text = gpsSpeed.toInt().toString()
+            setTextColor(UI.ACCENT)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 72f * sc)
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
         }
-        road = r
-        val box = FrameLayout(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(24).toFloat()
-                setColor(Color.parseColor("#0E151E"))
-            }
-            clipToOutline = true
-        }
-        box.addView(r, FrameLayout.LayoutParams(matchP, matchP))
-        c.addView(box, LinearLayout.LayoutParams(matchP, 0, 1f).apply { topMargin = dp(16) })
-        val trip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(4), dp(14), dp(4), 0) }
-        val tt = TextView(this).apply { text = fmtTime(tripSec); setTextColor(tc); setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f * sc) }
-        val td = TextView(this).apply { text = String.format(Locale.US, "%.2f km", tripKm); setTextColor(tc); setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f * sc) }
+        speedText = sp
+        c.addView(sp, LinearLayout.LayoutParams(wrapC, wrapC).apply { topMargin = dp(4) })
+        c.addView(TextView(this).apply {
+            text = "km/h"; setTextColor(mc); setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f * sc)
+        })
+        c.addView(buildTyreGrid(sc), LinearLayout.LayoutParams(matchP, 0, 1f).apply { topMargin = dp(8) })
+        val trip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(4), dp(10), dp(4), 0) }
+        val tt = TextView(this).apply { text = fmtTime(tripSec); setTextColor(tc); setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f * sc) }
+        val td = TextView(this).apply { text = String.format(Locale.US, "%.2f km", tripKm); setTextColor(tc); setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f * sc) }
         tripTime = tt; tripDist = td
         trip.addView(labelled("Thời gian", tt), LinearLayout.LayoutParams(0, wrapC, 1f))
         trip.addView(labelled("Quãng đường", td), LinearLayout.LayoutParams(0, wrapC, 1f))
         c.addView(trip, LinearLayout.LayoutParams(matchP, wrapC))
         return c
+    }
+
+    /** Áp suất 4 bánh: mô hình xe ở giữa, chân ô ghi nguồn kết nối và thời điểm cập nhật. */
+    private fun buildTyreGrid(sc: Float): View {
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val view = TpmsView(this, dark)
+        tpmsView = view
+        wrap.addView(view, LinearLayout.LayoutParams(matchP, 0, 1f))
+        val foot = TextView(this).apply {
+            setTextColor(mc); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f * sc)
+            gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0)
+        }
+        tyreFoot = foot
+        wrap.addView(foot, LinearLayout.LayoutParams(matchP, wrapC))
+        refreshTyres()
+        return wrap
+    }
+
+    private fun refreshTyres() {
+        val src = if (Tpms.source(prefs) == "vendor") "Nhà sản xuất" else "Ứng dụng thứ ba"
+        val age = Tpms.ageSec()
+        tyreFoot?.text = when {
+            age < 0 -> "Nguồn: $src · chưa có dữ liệu áp suất"
+            age > 30 -> "Nguồn: $src · dữ liệu cũ, cập nhật $age giây trước"
+            else -> "Nguồn: $src · cập nhật $age giây trước"
+        }
+        tpmsView?.invalidate()
+    }
+
+    /** Ô pip là cửa sổ widget đang cập nhật. Chạm để mở rộng ra toàn màn hình hình. */
+    private fun buildWidgetSlot(i: Int, id: Int, sc: Float): View {
+        val frame = FrameLayout(this).apply {
+            background = pillBg(32, 30)
+            clipToOutline = true
+        }
+        val info = WidgetHost.providerFor(this, id)
+        if (info == null) {
+            frame.addView(TextView(this).apply {
+                text = "Cửa sổ ứng dụng chưa được gắn hoặc đã bị gỡ.\nChạm ⋯ để chọn lại."
+                setTextColor(mc); setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f * sc)
+                gravity = Gravity.CENTER
+            }, FrameLayout.LayoutParams(matchP, matchP))
+            return frame
+        }
+        frame.addView(WidgetHost.createView(this, id, info), FrameLayout.LayoutParams(matchP, matchP))
+        frame.addView(View(this).apply { setOnClickListener { showExpand(id, info) } },
+            FrameLayout.LayoutParams(matchP, matchP))
+        return frame
+    }
+
+    private fun showExpand(id: Int, info: AppWidgetProviderInfo) {
+        expandLayer.removeAllViews()
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = UI.card(this@MainActivity, 32, dark)
+            setPadding(dp(20), dp(16), dp(20), dp(20))
+            isClickable = true
+        }
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(TextView(this).apply {
+            text = info.loadLabel(packageManager)
+            setTextColor(tc); setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f); typeface = Typeface.DEFAULT_BOLD
+        }, LinearLayout.LayoutParams(0, wrapC, 1f))
+        head.addView(Button(this).apply {
+            text = "Mở ứng dụng"; setTextColor(Color.WHITE); background = UI.navBig(this@MainActivity)
+            setOnClickListener { launchProvider(info) }
+            UI.pressable(this)
+        }, LinearLayout.LayoutParams(wrapC, dp(56)))
+        head.addView(Button(this).apply {
+            text = "Đóng"; setTextColor(tc); background = pillBg(28, 50)
+            setOnClickListener { hideExpand() }
+            UI.pressable(this)
+        }, LinearLayout.LayoutParams(wrapC, dp(56)).apply { leftMargin = dp(10) })
+        card.addView(head)
+        card.addView(WidgetHost.createView(this, id, info), LinearLayout.LayoutParams(matchP, 0, 1f).apply { topMargin = dp(12) })
+        expandLayer.addView(card, FrameLayout.LayoutParams(dp(1100), dp(680), Gravity.CENTER))
+        expandLayer.visibility = View.VISIBLE
+    }
+
+    private fun hideExpand() {
+        expandLayer.visibility = View.GONE
+        expandLayer.removeAllViews()
+    }
+
+    private fun launchProvider(info: AppWidgetProviderInfo) {
+        val launch = packageManager.getLaunchIntentForPackage(info.provider.packageName)
+        if (launch != null) startActivity(launch)
+        else Toast.makeText(this, "Không mở được ứng dụng", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun openWidgetPicker(i: Int) {
+        val providers = WidgetHost.providers(this)
+        if (providers.isEmpty()) {
+            Toast.makeText(this, "Máy chưa có ứng dụng nào có cửa sổ (widget)", Toast.LENGTH_LONG).show()
+            return
+        }
+        val labels = Array<CharSequence>(providers.size) { providers[it].loadLabel(packageManager).toString() }
+        AlertDialog.Builder(this)
+            .setTitle("Chọn cửa sổ cho ô này")
+            .setItems(labels) { _, which -> bindWidget(i, providers[which]) }
+            .setNegativeButton("Hủy", null)
+            .show()
+    }
+
+    /** Chọn ứng dụng: chỉ nhận khi ứng dụng có cửa sổ (widget). */
+    private fun pickAppWindow(i: Int, pkg: String) {
+        val list = WidgetHost.providersOf(this, pkg)
+        when {
+            list.isEmpty() -> Toast.makeText(this,
+                "Ứng dụng này chưa có cửa sổ (widget) nên không hiển thị được như cửa sổ. Chọn ứng dụng khác.",
+                Toast.LENGTH_LONG).show()
+            list.size == 1 -> bindWidget(i, list[0])
+            else -> {
+                val labels = Array<CharSequence>(list.size) { list[it].loadLabel(packageManager).toString() }
+                AlertDialog.Builder(this).setTitle("Chọn cửa sổ")
+                    .setItems(labels) { _, which -> bindWidget(i, list[which]) }
+                    .setNegativeButton("Hủy", null).show()
+            }
+        }
+    }
+
+    private fun bindWidget(i: Int, info: AppWidgetProviderInfo) {
+        val id = WidgetHost.newId(this)
+        if (WidgetHost.tryBind(this, id, info)) {
+            finishBind(i, id, info)
+            return
+        }
+        pendingSlot = i; pendingWidgetId = id; pendingProvider = info
+        startActivityForResult(WidgetHost.bindIntent(id, info), REQ_BIND)
+    }
+
+    private fun finishBind(i: Int, id: Int, info: AppWidgetProviderInfo) {
+        val cfg = WidgetHost.configIntent(info, id)
+        if (cfg != null) {
+            pendingSlot = i; pendingWidgetId = id; pendingProvider = info
+            startActivityForResult(cfg, REQ_CONFIG)
+            return
+        }
+        setSlot(i, "widget:$id")
+        clearPending()
     }
 
     private fun buildMusic(sc: Float): View {
@@ -475,6 +711,10 @@ class MainActivity : Activity() {
                 else intArrayOf(Color.parseColor("#E7F4EC"), Color.parseColor("#D6E8F2")))
             clipToOutline = true
         }
+        val map = MapPipView(this, dark)
+        mapPip = map
+        mapBlock.addView(map, FrameLayout.LayoutParams(matchP, matchP))
+        mapBlock.setOnClickListener { openMaps(null) }
         val go = Button(this).apply {
             text = "Dẫn đường"; setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f * sc)
             background = UI.navBig(this@MainActivity)

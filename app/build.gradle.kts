@@ -11,8 +11,8 @@ android {
         applicationId = "com.devin.launcher"
         minSdk = 26
         targetSdk = 33
-        versionCode = 16
-        versionName = "16.0"
+        versionCode = 22
+        versionName = "22.0"
     }
 
     compileOptions {

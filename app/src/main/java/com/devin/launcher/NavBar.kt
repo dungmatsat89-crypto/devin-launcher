@@ -208,6 +208,15 @@ object NavBar {
         }
     }
 
+    /** Đặt âm lượng; báo lỗi nếu thiếu quyền thay vì im lặng. */
+    private fun safeSet(ctx: Context, am: AudioManager, stream: Int, v: Int) {
+        try {
+            am.setStreamVolume(stream, v, 0)
+        } catch (e: SecurityException) {
+            Toast.makeText(ctx, "Thiếu quyền chỉnh âm lượng (MODIFY_AUDIO_SETTINGS)", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun volumeGroup(ctx: Context, dark: Boolean, vertical: Boolean, btn: Int): LinearLayout {
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val stream = AudioManager.STREAM_MUSIC
@@ -227,7 +236,7 @@ object NavBar {
         seek?.progress = am.getStreamVolume(stream)
         seek?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                if (fromUser) { am.setStreamVolume(stream, p, 0); label.text = p.toString() }
+                if (fromUser) { safeSet(ctx, am, stream, p); label.text = p.toString() }
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -238,7 +247,7 @@ object NavBar {
             label.text = v.toString()
             seek?.progress = v
         }
-        fun setVol(v: Int) { am.setStreamVolume(stream, v.coerceIn(0, maxVol), 0); sync() }
+        fun setVol(v: Int) { safeSet(ctx, am, stream, v.coerceIn(0, maxVol)); sync() }
 
         val up = navButton(ctx, dark, btn, R.drawable.ic_nav_vol_up, "Tăng âm lượng") { setVol(am.getStreamVolume(stream) + 1) }
         val down = navButton(ctx, dark, btn, R.drawable.ic_nav_vol_down, "Giảm âm lượng") { setVol(am.getStreamVolume(stream) - 1) }
